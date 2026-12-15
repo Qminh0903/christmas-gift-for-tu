@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Merry Christmas, Tú! ❤️ - Món Quà Của Minh</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@600;700&family=Quicksand:wght@500;600;700&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="css/style.css" />
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="game-container"></div>
+
+  <div id="start-screen" class="overlay-screen active">
+    <canvas id="intro-snow-canvas"></canvas>
+    <div class="start-card">
+      <div class="ornament-badge">❄️ MÙA ĐÔNG ẤM ÁP ❄️</div>
+      <h1 class="main-title">MERRY CHRISTMAS</h1>
+      <p class="subtitle">Một thế giới tuyết nhỏ bé Minh dành riêng cho Tú</p>
+      <div class="controls-preview">
+        <span><b>W A S D</b> Di chuyển</span>
+        <span><b>SPACE</b> Nhảy</span>
+        <span><b>E</b> Tương tác</span>
+      </div>
+      <button id="btn-start" class="btn-primary">START</button>
+    </div>
+  </div>
+
+  <div id="game-hud" class="hidden">
+    <div class="hud-top-left">
+      <div id="quest-tracker" class="hud-panel">
+        <div class="hud-title">🎄 NHIỆM VỤ GIÁNG SINH</div>
+        <div id="quest-objective" class="hud-objective">
+          Đi tới trước cửa <b>NHÀ CỦA TÚ VÀ MINH</b> và nhấn <b>[E]</b>
+        </div>
+        <div id="gift-counter-box" class="gift-counter hidden">
+          <span class="gift-icon">🎁</span>
+          <span>Hộp quà đã thu thập: <b id="gift-count">0</b>/8</span>
+        </div>
+        <div id="key-badge" class="key-badge hidden">
+          🔑 Đã nhận: <b>Chìa Khóa Vàng Đặc Biệt</b>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-top-right">
+      <button id="btn-audio" class="btn-icon" title="Bật/Tắt nhạc Giáng Sinh">🔊 Nhạc: BẬT</button>
+    </div>
+
+    <div id="interact-prompt" class="interact-prompt hidden">
+      <span class="key-cap">E</span>
+      <span id="interact-text">Tương tác</span>
+    </div>
+
+    <div id="toast-banner" class="toast-banner hidden">
+      <div id="toast-title" class="toast-title"></div>
+      <div id="toast-subtitle" class="toast-subtitle"></div>
+    </div>
+  </div>
+
+  <div id="quest-modal" class="modal-backdrop hidden">
+    <div class="quest-parchment">
+      <div class="ribbon-header">✨ CHRISTMAS QUEST ✨</div>
+      <h2>CHRISTMAS QUEST</h2>
+      <div class="quest-body">
+        <p><strong>Nhiệm vụ của bạn:</strong></p>
+        <p>
+          Hãy tìm và thu thập tất cả những hộp quà được giấu trong khu rừng tuyết,
+          sau đó mang chúng trở về căn nhà của Tú và Minh.
+        </p>
+      </div>
+      <button id="btn-accept-quest" class="btn-primary">ACCEPT</button>
+    </div>
+  </div>
+
+  <div id="album-overlay" class="album-overlay hidden">
+    <canvas id="album-snow-canvas"></canvas>
+
+    <div id="album-intro-banner" class="album-intro-banner hidden">
+      <h2 class="glow-gold-text">ƠI, MÓN QUÀ ĐẶC BIỆT CỦA MINH DÀNH CHO TÚ!</h2>
+      <p>Cùng nhìn lại những khoảnh khắc thật đẹp của Tú nhé...</p>
+    </div>
+
+    <div id="album-stage" class="album-stage hidden">
+      <div id="photo-frame-card" class="photo-frame-card">
+        <div class="frame-lights">
+          <span></span><span></span><span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span><span></span>
+        </div>
+        <div class="corner-decor top-left">❄️✨</div>
+        <div class="corner-decor top-right">🎄❤️</div>
+        <div class="corner-decor bottom-left">🌟</div>
+        <div class="corner-decor bottom-right">❄️</div>
+
+        <div class="photo-wrapper">
+          <img id="album-photo" src="" alt="Kỷ niệm của Tú" />
+        </div>
+
+        <div class="diary-caption-box">
+          <div id="photo-page-indicator" class="page-indicator">Trang 1 / 9</div>
+          <p id="photo-caption" class="diary-caption"></p>
+        </div>
+      </div>
+    </div>
+
+    <div id="final-letter-stage" class="final-letter-stage hidden">
+      <div class="letter-card">
+        <h1 class="final-love-title">MERRY CHRISTMAS, TÚ!</h1>
+        <h3 class="final-sub-love">MERRY CHRISTMAS, MY LOVE! ❤️</h3>
+
+        <div class="letter-scroll-content">
+          <p>Gửi Tú,</p>
+          <p>Giáng Sinh lại đến rồi.</p>
+          <p>
+            Minh không biết phải dùng bao nhiêu lời mới có thể nói hết những điều mình muốn gửi đến Tú.
+            Nhưng Minh mong rằng, khi nhìn thấy những bức ảnh này, Tú sẽ nhớ rằng đã có rất nhiều khoảnh khắc đáng yêu và đáng trân trọng.
+          </p>
+          <p>
+            Cảm ơn Tú vì đã xuất hiện trong cuộc sống của Minh. Mong Tú luôn vui vẻ, bình an, gặp thật nhiều may mắn và luôn giữ được nụ cười của mình.
+          </p>
+          <p>
+            Minh không mong món quà này phải thật đắt tiền hay hoàn hảo. Minh chỉ mong khi mở nó ra, Tú sẽ cảm nhận được rằng Minh đã dành rất nhiều tâm huyết để tạo nên thế giới Giáng Sinh nhỏ bé này.
+          </p>
+          <p>Chúc Tú một mùa Noel thật ấm áp.</p>
+          <p class="signature">Thương Tú nhiều!<br /><strong>— Minh ❤️</strong></p>
+        </div>
+
+        <div class="final-actions">
+          <button id="btn-replay-album" class="btn-primary">XEM LẠI KỶ NIỆM</button>
+          <button id="btn-back-world" class="btn-secondary">QUAY VỀ THẾ GIỚI TUYẾT</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
