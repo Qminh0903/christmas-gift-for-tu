@@ -1,5 +1,5 @@
 // js/main.js
-// Điều khiển chính: Scene 3D, Camera xoay 360 độ bằng chuột, WASD + Space + E, Quest 3 giai đoạn & Rương bí mật
+// Điều khiển chính: Scene 3D, Camera xoay 360 độ bằng chuột/cảm ứng, WASD + Nút cảm ứng + Space + E
 
 import * as THREE from 'three';
 import { ChristmasWorld } from './world.js';
@@ -38,6 +38,14 @@ class ChristmasGameApp {
     this.questModalEl = document.getElementById('quest-modal');
     this.btnAcceptQuest = document.getElementById('btn-accept-quest');
 
+    this.mobileControlsEl = document.getElementById('mobile-controls');
+    this.btnMobUp = document.getElementById('btn-mob-up');
+    this.btnMobDown = document.getElementById('btn-mob-down');
+    this.btnMobLeft = document.getElementById('btn-mob-left');
+    this.btnMobRight = document.getElementById('btn-mob-right');
+    this.btnMobJump = document.getElementById('btn-mob-jump');
+    this.btnMobE = document.getElementById('btn-mob-e');
+
     this.questStage = QUEST_STAGE.NOT_STARTED;
     this.collectedGifts = 0;
     this.totalGifts = 8;
@@ -52,10 +60,9 @@ class ChristmasGameApp {
       d: false
     };
 
-    // Góc nhìn camera 360 độ quanh người tuyết
-    this.cameraYaw = 0;       // xoay ngang 360 độ (radian)
-    this.cameraPitch = 0.52;  // góc nghiêng lên/xuống (radian)
-    this.cameraDist = 9.8;    // khoảng cách từ camera tới người tuyết
+    this.cameraYaw = 0;
+    this.cameraPitch = 0.52;
+    this.cameraDist = 9.8;
     this.isDraggingOrbit = false;
     this.lastPointerX = 0;
     this.lastPointerY = 0;
@@ -69,6 +76,7 @@ class ChristmasGameApp {
     });
 
     this.bindEvents();
+    this.setupMobileControls();
     this.clock = new THREE.Clock();
     this.animate();
   }
@@ -161,6 +169,84 @@ class ChristmasGameApp {
     draw();
   }
 
+  isTouchDevice() {
+    return (
+      'ontouchstart' in window ||
+      navigator.maxTouchPoints > 0 ||
+      window.matchMedia('(pointer: coarse)').matches ||
+      window.innerWidth <= 900
+    );
+  }
+
+  refreshMobileControlsVisibility() {
+    if (!this.mobileControlsEl) return;
+    if (this.isGameStarted && this.isTouchDevice()) {
+      this.mobileControlsEl.classList.remove('hidden');
+    } else {
+      this.mobileControlsEl.classList.add('hidden');
+    }
+  }
+
+  bindHoldButton(btn, keyName) {
+    if (!btn) return;
+    const press = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.keys[keyName] = true;
+      btn.classList.add('is-pressed');
+    };
+    const release = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.keys[keyName] = false;
+      btn.classList.remove('is-pressed');
+    };
+
+    btn.addEventListener('pointerdown', press);
+    btn.addEventListener('pointerup', release);
+    btn.addEventListener('pointercancel', release);
+    btn.addEventListener('pointerleave', release);
+  }
+
+  setupMobileControls() {
+    this.bindHoldButton(this.btnMobUp, 'w');
+    this.bindHoldButton(this.btnMobDown, 's');
+    this.bindHoldButton(this.btnMobLeft, 'a');
+    this.bindHoldButton(this.btnMobRight, 'd');
+
+    if (this.btnMobJump) {
+      this.btnMobJump.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!this.isGameStarted || this.isModalOpen) return;
+        this.btnMobJump.classList.add('is-pressed');
+        if (this.snowman.jump()) {
+          soundFX.playJump();
+        }
+      });
+      const clearJump = () => this.btnMobJump.classList.remove('is-pressed');
+      this.btnMobJump.addEventListener('pointerup', clearJump);
+      this.btnMobJump.addEventListener('pointercancel', clearJump);
+      this.btnMobJump.addEventListener('pointerleave', clearJump);
+    }
+
+    if (this.btnMobE) {
+      this.btnMobE.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!this.isGameStarted || this.isModalOpen) return;
+        this.btnMobE.classList.add('is-pressed');
+        this.handleInteractE();
+      });
+      const clearE = () => this.btnMobE.classList.remove('is-pressed');
+      this.btnMobE.addEventListener('pointerup', clearE);
+      this.btnMobE.addEventListener('pointercancel', clearE);
+      this.btnMobE.addEventListener('pointerleave', clearE);
+    }
+
+    window.addEventListener('resize', () => this.refreshMobileControlsVisibility());
+  }
+
   bindEvents() {
     window.addEventListener('resize', () => {
       this.camera.aspect = window.innerWidth / window.innerHeight;
@@ -168,12 +254,10 @@ class ChristmasGameApp {
       this.renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
-    // Chặn menu chuột phải trên vùng game để kéo xoay 360 độ mượt hơn
     this.renderer.domElement.addEventListener('contextmenu', (e) => {
       e.preventDefault();
     });
 
-    // Giữ chuột (trái hoặc phải) để xoay góc nhìn 360 độ quanh người tuyết
     this.renderer.domElement.addEventListener('pointerdown', (e) => {
       if (!this.isGameStarted || this.isModalOpen) return;
       this.isDraggingOrbit = true;
@@ -200,7 +284,6 @@ class ChristmasGameApp {
       this.isDraggingOrbit = false;
     });
 
-    // Con lăn chuột để zoom gần/xa nhẹ nhàng
     this.renderer.domElement.addEventListener('wheel', (e) => {
       if (!this.isGameStarted || this.isModalOpen) return;
       e.preventDefault();
@@ -211,10 +294,11 @@ class ChristmasGameApp {
       this.startScreen.classList.add('hidden');
       this.gameHud.classList.remove('hidden');
       this.isGameStarted = true;
+      this.refreshMobileControlsVisibility();
       soundFX.startBgm();
       this.showToast(
         'CHÀO MỪNG ĐẾN MÙA GIÁNG SINH!',
-        'Giữ chuột để xoay 360° • Tới NHÀ CỦA TÚ VÀ MINH và nhấn [E]'
+        'Kéo để xoay 360° • Tới NHÀ CỦA TÚ VÀ MINH và nhấn [E]'
       );
     });
 
@@ -343,6 +427,10 @@ class ChristmasGameApp {
     } else {
       this.interactPromptEl.classList.add('hidden');
     }
+
+    if (this.btnMobE) {
+      this.btnMobE.classList.toggle('ready-glow', Boolean(this.currentInteractAction));
+    }
   }
 
   handleInteractE() {
@@ -424,11 +512,9 @@ class ChristmasGameApp {
       return new THREE.Vector3(0, 0, 0);
     }
 
-    // Vector nhìn từ camera tới người tuyết trên mặt phẳng XZ
     const forwardX = -Math.sin(this.cameraYaw);
     const forwardZ = -Math.cos(this.cameraYaw);
 
-    // Vector sang phải theo góc camera
     const rightX = Math.cos(this.cameraYaw);
     const rightZ = -Math.sin(this.cameraYaw);
 

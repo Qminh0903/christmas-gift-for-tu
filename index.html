@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Merry Christmas, Tú! ❤️ - Món Quà Của Minh</title>
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -67,6 +67,25 @@
     <div id="toast-banner" class="toast-banner hidden">
       <div id="toast-title" class="toast-title"></div>
       <div id="toast-subtitle" class="toast-subtitle"></div>
+    </div>
+
+    <div id="mobile-controls" class="mobile-controls hidden">
+      <div class="dpad-grid" aria-label="Di chuyển">
+        <div></div>
+        <button type="button" id="btn-mob-up" class="mob-btn dpad-btn">▲</button>
+        <div></div>
+        <button type="button" id="btn-mob-left" class="mob-btn dpad-btn">◄</button>
+        <div class="dpad-center"></div>
+        <button type="button" id="btn-mob-right" class="mob-btn dpad-btn">►</button>
+        <div></div>
+        <button type="button" id="btn-mob-down" class="mob-btn dpad-btn">▼</button>
+        <div></div>
+      </div>
+
+      <div class="action-pad">
+        <button type="button" id="btn-mob-jump" class="mob-btn jump-btn">JUMP</button>
+        <button type="button" id="btn-mob-e" class="mob-btn interact-mob-btn">E</button>
+      </div>
     </div>
   </div>
 
