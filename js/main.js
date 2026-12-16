@@ -43,8 +43,13 @@ class ChristmasGame {
     this.deliveredGifts = 0;
     this.totalGifts = 8;
     this.hasGoldenKey = false;
+    this.giftDropped = false;
     this.giftUnlocked = false;
     this.passwordInput = [];
+    this.dropToastShown = false;
+
+    this.dragonAttackInterval = 2.0;
+    this.dragonTouchCooldown = 0;
 
     this.snowballShotCooldown = 0;
     this.snowballShotCooldownMax = 5.0;
@@ -99,7 +104,7 @@ class ChristmasGame {
       document.getElementById('hud').classList.remove('hidden');
       this.gameStarted = true;
       this.sound.startBGM();
-      this.showToast('🎄 Tiến tới Nhà của Tú và Minh và nhấn E để nhận nhiệm vụ! (F: Bắn cầu tuyết đóng băng rồng)');
+      this.showToast('🎄 Tiến tới trước cửa Nhà của Tú và Minh và nhấn E để nhận nhiệm vụ!');
     });
 
     document.getElementById('btn-mute').addEventListener('click', (e) => {
@@ -117,8 +122,8 @@ class ChristmasGame {
 
       document.getElementById('quest-tracker').classList.remove('hidden');
       this.world.revealAllGifts();
-      this.world.startDragonSequence();
-      this.showToast('🎁 8 hộp quà đã xuất hiện! Sau 5s Rồng Lửa xuất hiện — nhấn F bắn cầu tuyết đóng băng 3s!');
+      this.world.startDragonSequence(this.dragonAttackInterval);
+      this.showToast('🎁 8 hộp quà đã xuất hiện ngoài trời! Nhặt đủ rồi đem về đổi lấy Chìa Khóa Vàng!');
       this.updateHUD();
     });
 
@@ -143,8 +148,9 @@ class ChristmasGame {
         this.isModalOpen = false;
         this.giftUnlocked = true;
         this.sound.playUnlock();
-        this.world.spawnSparkleEffect(this.world.giantGiftGroup.position);
+        this.world.spawnSparkleEffect(this.world.emptyLotPos);
         this.world.giantGiftGroup.visible = false;
+        if (this.world.blueZoneRing) this.world.blueZoneRing.visible = false;
         this.album.open();
       } else {
         document.getElementById('pwd-error').classList.remove('hidden');
@@ -191,6 +197,10 @@ class ChristmasGame {
         this.tryShootSnowballSkill();
       }
 
+      if (e.code === 'KeyC') {
+        this.handlePressC();
+      }
+
       if (e.code === 'KeyE') {
         this.handleInteractE();
       }
@@ -207,6 +217,21 @@ class ChristmasGame {
     });
   }
 
+  handlePressC() {
+    const pPos = this.player.root.position;
+    const distDoor = Math.hypot(pPos.x - this.world.doorInteractPos.x, pPos.z - this.world.doorInteractPos.z);
+
+    if (distDoor < 3.6) {
+      if (!this.hasGoldenKey) {
+        this.showToast('🔒 Cần đủ quà & đổi lấy Chìa Khóa Vàng trước.');
+        return;
+      }
+      this.world.setDoorOpen(!this.world.doorOpen);
+      this.sound.playUnlock();
+      this.showToast(this.world.doorOpen ? '🚪 Đã mở cửa nhà!' : '🚪 Đã đóng cửa nhà.');
+    }
+  }
+
   tryShootSnowballSkill() {
     if (this.snowballShotCooldown > 0) {
       this.showToast(`❄️ Cầu tuyết đang hồi chiêu (${this.snowballShotCooldown.toFixed(1)}s)`);
@@ -215,7 +240,6 @@ class ChristmasGame {
 
     this.snowballShotCooldown = this.snowballShotCooldownMax;
 
-    // Ưu tiên ngắm về phía Rồng nếu rồng đang active, nếu không bắn theo hướng mặt người tuyết
     const shootDir = new THREE.Vector3(0, 0, 1).applyAxisAngle(
       new THREE.Vector3(0, 1, 0),
       this.player.root.rotation.y
@@ -260,14 +284,31 @@ class ChristmasGame {
     return moveDir.normalize();
   }
 
+  completeQuestAndDropGift() {
+    if (this.giftDropped) return;
+    this.hasGoldenKey = true;
+    this.giftDropped = true;
+    this.world.hideAndResetDragon();
+    this.world.dropGiantGiftInBlueLot();
+    this.sound.playQuestComplete();
+    this.showToast('🔑 Đã nhận Chìa Khóa Vàng! Vòng xanh xuất hiện trên khu đất trống & quà to đang rơi xuống!');
+    this.updateHUD();
+  }
+
+  openPasswordModalForGiantGift() {
+    this.passwordInput = [];
+    document.getElementById('pwd-error').classList.add('hidden');
+    this.renderPasswordSlots();
+    this.isModalOpen = true;
+    document.getElementById('password-modal').classList.remove('hidden');
+  }
+
   handleInteractE() {
     const pPos = this.player.root.position;
-    const distHouse = Math.hypot(pPos.x - this.world.housePos.x, pPos.z - this.world.housePos.z);
-    const distGiantGift = Math.hypot(
-      pPos.x - this.world.giantGiftGroup.position.x,
-      pPos.z - this.world.giantGiftGroup.position.z
-    );
+    const distDoor = Math.hypot(pPos.x - this.world.doorInteractPos.x, pPos.z - this.world.doorInteractPos.z);
+    const distBlueLot = Math.hypot(pPos.x - this.world.emptyLotPos.x, pPos.z - this.world.emptyLotPos.z);
 
+    // 1. Nhặt hộp quà trên bản đồ
     if (this.questAccepted) {
       for (const gift of this.world.giftItems) {
         if (gift.mesh.visible && !gift.collected && !gift.delivered) {
@@ -286,7 +327,19 @@ class ChristmasGame {
       }
     }
 
-    if (distHouse < 5.5) {
+    // 2. Nhấn E tại hộp quà lớn đã rơi xuống trong vòng xanh -> bật bảng nhập mật khẩu
+    if (
+      this.world.giantGiftGroup.visible &&
+      !this.world.giantGiftFalling &&
+      !this.giftUnlocked &&
+      distBlueLot < 4.2
+    ) {
+      this.openPasswordModalForGiantGift();
+      return;
+    }
+
+    // 3. Đứng ngoài cửa nhận nhiệm vụ hoặc đổi quà lấy Chìa Khóa Vàng -> thả quà to ở vòng xanh
+    if (distDoor < 3.6) {
       if (!this.questAccepted) {
         this.isModalOpen = true;
         document.getElementById('quest-modal').classList.remove('hidden');
@@ -297,36 +350,19 @@ class ChristmasGame {
         this.deliveredGifts += this.carriedGifts;
         this.carriedGifts = 0;
         this.sound.playPickup();
-        this.world.spawnSparkleEffect(this.world.housePos);
-        this.showToast(`🏠 Đã mang quà về nhà! (${this.deliveredGifts}/${this.totalGifts})`);
+        this.world.spawnSparkleEffect(this.world.doorInteractPos);
+        this.showToast(`🏠 Đã đổi quà! (${this.deliveredGifts}/${this.totalGifts})`);
 
-        if (this.deliveredGifts >= this.totalGifts && !this.hasGoldenKey) {
-          this.hasGoldenKey = true;
-          this.world.hideAndResetDragon();
-          this.world.giantGiftGroup.visible = true;
-          this.sound.playQuestComplete();
-          this.showToast('🔑 Đủ 8 quà! Rồng Lửa biến mất & bạn nhận Chìa Khóa Vàng!');
+        if (this.deliveredGifts >= this.totalGifts) {
+          this.completeQuestAndDropGift();
         }
         this.updateHUD();
         return;
       }
 
-      if (this.deliveredGifts >= this.totalGifts && !this.hasGoldenKey) {
-        this.hasGoldenKey = true;
-        this.world.hideAndResetDragon();
-        this.world.giantGiftGroup.visible = true;
-        this.sound.playQuestComplete();
-        this.showToast('🔑 Bạn nhận được Chìa Khóa Vàng! Hãy tới hộp quà lớn dưới cây thông!');
-        this.updateHUD();
+      if (this.deliveredGifts >= this.totalGifts && !this.giftDropped) {
+        this.completeQuestAndDropGift();
       }
-    }
-
-    if (this.world.giantGiftGroup.visible && this.hasGoldenKey && !this.giftUnlocked && distGiantGift < 4.5) {
-      this.passwordInput = [];
-      document.getElementById('pwd-error').classList.add('hidden');
-      this.renderPasswordSlots();
-      this.isModalOpen = true;
-      document.getElementById('password-modal').classList.remove('hidden');
     }
   }
 
@@ -345,13 +381,17 @@ class ChristmasGame {
 
   restartGame() {
     document.getElementById('gameover-modal').classList.add('hidden');
+    document.getElementById('password-modal').classList.add('hidden');
     this.isModalOpen = false;
     this.questAccepted = false;
     this.carriedGifts = 0;
     this.deliveredGifts = 0;
     this.hasGoldenKey = false;
+    this.giftDropped = false;
     this.giftUnlocked = false;
     this.passwordInput = [];
+    this.dropToastShown = false;
+    this.dragonTouchCooldown = 0;
     this.snowballShotCooldown = 0;
     this.camYaw = 0;
     this.camPitch = 0.42;
@@ -359,7 +399,6 @@ class ChristmasGame {
 
     if (this.world.questFloatingSprite) this.world.questFloatingSprite.visible = true;
     if (this.world.houseGoldenRing) this.world.houseGoldenRing.visible = true;
-    this.world.giantGiftGroup.visible = false;
     this.world.hideAndResetDragon();
     this.world.resetGiftsHidden();
 
@@ -367,7 +406,7 @@ class ChristmasGame {
     document.getElementById('quest-tracker').classList.add('hidden');
     document.getElementById('key-badge').classList.add('hidden');
     this.updateHUD();
-    this.showToast('🔄 Đã chơi lại từ đầu! Hãy đến Nhà của Tú và Minh nhận nhiệm vụ!');
+    this.showToast('🔄 Đã chơi lại! Hãy đứng ngoài cửa Nhà của Tú và Minh nhấn E nhận nhiệm vụ.');
   }
 
   updateInteractPrompt() {
@@ -391,26 +430,22 @@ class ChristmasGame {
       }
     }
 
-    if (!message) {
-      const distHouse = Math.hypot(pPos.x - this.world.housePos.x, pPos.z - this.world.housePos.z);
-      if (distHouse < 5.5) {
-        if (!this.questAccepted) {
-          message = 'Nhấn E để nhận nhiệm vụ tại Nhà của Tú và Minh';
-        } else if (this.carriedGifts > 0) {
-          message = `Nhấn E để mang ${this.carriedGifts} hộp quà vào nhà`;
-        } else if (this.deliveredGifts >= this.totalGifts && !this.hasGoldenKey) {
-          message = 'Nhấn E để nhận Chìa Khóa Vàng';
-        }
+    if (!message && this.world.giantGiftGroup.visible && !this.world.giantGiftFalling && !this.giftUnlocked) {
+      if (Math.hypot(pPos.x - this.world.emptyLotPos.x, pPos.z - this.world.emptyLotPos.z) < 4.2) {
+        message = 'Nhấn E để nhập mật khẩu mở hộp quà lớn';
       }
     }
 
-    if (!message && this.world.giantGiftGroup.visible && this.hasGoldenKey && !this.giftUnlocked) {
-      const distGiant = Math.hypot(
-        pPos.x - this.world.giantGiftGroup.position.x,
-        pPos.z - this.world.giantGiftGroup.position.z
-      );
-      if (distGiant < 4.5) {
-        message = 'PRESS E TO UNLOCK';
+    if (!message) {
+      const distDoor = Math.hypot(pPos.x - this.world.doorInteractPos.x, pPos.z - this.world.doorInteractPos.z);
+      if (distDoor < 3.6) {
+        if (!this.questAccepted) {
+          message = 'Nhấn E để nhận nhiệm vụ ngoài cửa';
+        } else if (this.carriedGifts > 0) {
+          message = `Nhấn E để đổi ${this.carriedGifts} hộp quà`;
+        } else if (this.deliveredGifts >= this.totalGifts && !this.giftDropped) {
+          message = 'Nhấn E để nhận Chìa Khóa Vàng & thả quà';
+        }
       }
     }
 
@@ -430,12 +465,16 @@ class ChristmasGame {
     document.getElementById('carrying-status').textContent = `Đang mang theo: ${this.carriedGifts} hộp quà`;
 
     const subEl = document.getElementById('tracker-sub');
-    if (this.deliveredGifts >= this.totalGifts) {
-      subEl.textContent = 'Đã đủ 8 hộp quà! Hãy quay về nhà nhận chìa khóa!';
+    if (this.giftUnlocked) {
+      subEl.textContent = 'Đã mở khóa quà lớn & album kỷ niệm!';
+    } else if (this.giftDropped) {
+      subEl.textContent = 'Quà to đã rơi xuống vòng xanh! Tới đó nhấn E nhập mật khẩu để mở!';
+    } else if (this.deliveredGifts >= this.totalGifts) {
+      subEl.textContent = 'Đã đủ quà! Ra cửa đổi lấy Chìa Khóa Vàng!';
     } else if (this.carriedGifts > 0) {
-      subEl.textContent = 'Hãy mang quà đang cầm về Nhà của Tú và Minh!';
+      subEl.textContent = 'Hãy mang quà đang cầm ra cửa đổi!';
     } else {
-      subEl.textContent = 'Tìm đủ 8 quà & nhấn F bắn cầu tuyết đóng băng Rồng!';
+      subEl.textContent = 'Tìm đủ 8 quà ngoài trời & đem ra cửa đổi!';
     }
 
     const keyBadge = document.getElementById('key-badge');
@@ -488,7 +527,7 @@ class ChristmasGame {
         f.x += Math.sin(f.y * 0.01) * 0.4;
         if (f.y > canvas.height) {
           f.y = -10;
-          f.x = Math.random() * canvas.width;
+          f.x = Math.random() * window.innerWidth;
         }
       });
       requestAnimationFrame(draw);
@@ -505,6 +544,9 @@ class ChristmasGame {
     if (this.snowballShotCooldown > 0) {
       this.snowballShotCooldown = Math.max(0, this.snowballShotCooldown - dt);
     }
+    if (this.dragonTouchCooldown > 0) {
+      this.dragonTouchCooldown = Math.max(0, this.dragonTouchCooldown - dt);
+    }
 
     if (this.gameStarted && !this.isModalOpen) {
       const camDir = this.getCameraRelativeMoveVector();
@@ -514,6 +556,7 @@ class ChristmasGame {
 
       if (this.player.isRolling) {
         this.player.update(dt, {}, this.world.boundsLimit);
+        this.world.constrainPlayerPosition(this.player.root.position, 0.65);
       } else if (camDir.lengthSq() > 0.001) {
         const prevX = this.player.root.position.x;
         const prevZ = this.player.root.position.z;
@@ -530,6 +573,8 @@ class ChristmasGame {
           this.world.boundsLimit
         );
 
+        this.world.constrainPlayerPosition(this.player.root.position, 0.65);
+
         const movedDist = Math.hypot(
           this.player.root.position.x - prevX,
           this.player.root.position.z - prevZ
@@ -542,6 +587,7 @@ class ChristmasGame {
         }
         this.player.update(dt, {}, this.world.boundsLimit);
       } else {
+        this.world.constrainPlayerPosition(this.player.root.position, 0.65);
         this.player.update(dt, {}, this.world.boundsLimit);
       }
 
@@ -551,23 +597,38 @@ class ChristmasGame {
         this.player.root.position,
         this.player.moveSpeed,
         () => {
-          this.player.takeDamage(30, () => this.triggerGameOver());
+          if (this.dragonTouchCooldown > 0) return;
+          this.dragonTouchCooldown = this.dragonAttackInterval;
+          this.player.takeDamage(20, () => this.triggerGameOver());
+          this.showToast('🔥 Chạm vào Rồng Lửa! Mất 20 máu');
           this.updateHUD();
         },
         () => {
-          this.player.instantKill(() => this.triggerGameOver());
+          this.player.takeDamage(20, () => this.triggerGameOver());
+          this.showToast('🔥 Trúng quả cầu lửa! Mất 20 máu');
           this.updateHUD();
         },
         () => {
           this.sound.playUnlock();
           this.showToast('❄️ Trúng cầu tuyết! Rồng bị đóng băng 3 giây!');
+        },
+        (tornadoDmg = 50) => {
+          this.player.takeDamage(tornadoDmg, () => this.triggerGameOver());
+          this.showToast(`🌪️🔥 Dính Lốc Xoáy Lửa! Mất ${tornadoDmg} máu!`);
+          this.updateHUD();
+        },
+        () => {
+          if (!this.dropToastShown) {
+            this.dropToastShown = true;
+            this.showToast('🎁 Hộp quà lớn đã rơi xuống vòng xanh! Lại gần nhấn E nhập mật khẩu để mở.');
+          }
         }
       );
 
       this.updateInteractPrompt();
       this.updateHUD();
     } else {
-      this.world.update(dt, elapsed, this.player.root.position, this.player.moveSpeed, null, null, null);
+      this.world.update(dt, elapsed, this.player.root.position, this.player.moveSpeed, null, null, null, null, null);
     }
 
     const targetLook = new THREE.Vector3(
@@ -581,7 +642,7 @@ class ChristmasGame {
 
     const desiredCamPos = new THREE.Vector3(
       targetLook.x + Math.sin(this.camYaw) * horizDist,
-      Math.max(1.2, targetLook.y + vertDist),
+      Math.max(this.player.root.position.y + 1.2, targetLook.y + vertDist),
       targetLook.z + Math.cos(this.camYaw) * horizDist
     );
 
