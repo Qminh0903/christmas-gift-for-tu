@@ -1,255 +1,226 @@
 // js/album.js
-// Hệ thống trình chiếu 9 bức ảnh kỷ niệm gốc của Tú, hiệu ứng tuyết & ngôi sao, lời chúc và nút tương tác
+// Điều khiển màn hình album 9 kỷ niệm + hiệu ứng tuyết rơi + bức thư cuối cùng
 
-const MEMORY_SLIDES = [
+const MEMORIES = [
   {
-    src: './assets/memories/1.jpg',
-    caption: 'Khoảnh khắc dịu dàng đầu tiên trong cuốn sổ kỷ niệm của Tú ✨',
-    enterClass: 'transition-enter-fade'
+    src: 'assets/memories/1.jpg',
+    caption: 'Khoảnh khắc đầu tiên khiến Minh nhớ mãi không quên...'
   },
   {
-    src: './assets/memories/2.jpg',
-    caption: 'Nắng gió dịu êm bên khung cảnh bình yên khiến lòng nhẹ tênh 🌿',
-    enterClass: 'transition-enter-page'
+    src: 'assets/memories/2.jpg',
+    caption: 'Nụ cười của Tú luôn làm mọi ngày trở nên nhẹ nhàng hơn.'
   },
   {
-    src: './assets/memories/3.jpg',
-    caption: 'Đội nón xinh giữa ngày xanh, đáng yêu đến mức làm người ta nhớ mãi 👒',
-    enterClass: 'transition-enter-zoom'
+    src: 'assets/memories/3.jpg',
+    caption: 'Một góc nhỏ bình yên mà Minh luôn muốn giữ gìn.'
   },
   {
-    src: './assets/memories/4.jpg',
-    caption: 'Một góc hồ, một cơn gió nhẹ và nụ cười dịu dàng của Tú 💙',
-    enterClass: 'transition-enter-page'
+    src: 'assets/memories/4.jpg',
+    caption: 'Mỗi kỷ niệm đi qua đều là một món quà quý giá.'
   },
   {
-    src: './assets/memories/5.jpg',
-    caption: 'Chiếc váy đỏ rực rỡ giữa sân trường — rạng rỡ như ánh nắng 🌹',
-    enterClass: 'transition-enter-fade'
+    src: 'assets/memories/5.jpg',
+    caption: 'Dù bận rộn đến đâu, nghĩ đến Tú vẫn thấy ấm áp.'
   },
   {
-    src: './assets/memories/6.jpg',
-    caption: 'Khoảnh khắc nghỉ ngơi dịu êm, nhìn thôi đã thấy ấm lòng ☁️',
-    enterClass: 'transition-enter-zoom'
+    src: 'assets/memories/6.jpg',
+    caption: 'Mong mọi ngày của Tú đều rạng rỡ như thế này.'
   },
   {
-    src: './assets/memories/7.jpg',
-    caption: 'Những phút giây nhí nhảnh, dễ thương hết phần người khác 🐣',
-    enterClass: 'transition-enter-page'
+    src: 'assets/memories/7.jpg',
+    caption: 'Những điều giản dị nhất đôi khi lại đẹp nhất.'
   },
   {
-    src: './assets/memories/8.jpg',
-    caption: 'Vẫn là Tú đáng yêu theo cách riêng làm trái tim Minh rung động ❤️',
-    enterClass: 'transition-enter-fade'
+    src: 'assets/memories/8.jpg',
+    caption: 'Cảm ơn Tú vì đã là một phần thật đẹp trong thế giới của Minh.'
   },
   {
-    src: './assets/memories/9.jpg',
-    caption: 'Ánh mắt sau cặp kính tròn ấm áp — món quà đẹp nhất của mùa đông này 🌟',
-    enterClass: 'transition-enter-zoom'
+    src: 'assets/memories/9.jpg',
+    caption: 'Và đây là lời chúc Giáng Sinh Minh muốn gửi riêng cho Tú...'
   }
 ];
 
 export class MemoryAlbumController {
-  constructor(onReturnToWorld) {
-    this.onReturnToWorld = onReturnToWorld;
+  constructor(onFinishCallback) {
+    this.onFinishCallback = onFinishCallback;
 
-    this.overlayEl = document.getElementById('album-overlay');
-    this.introBannerEl = document.getElementById('album-intro-banner');
-    this.stageEl = document.getElementById('album-stage');
-    this.frameCardEl = document.getElementById('photo-frame-card');
-    this.photoImgEl = document.getElementById('album-photo');
-    this.pageIndicatorEl = document.getElementById('photo-page-indicator');
+    this.overlay = document.getElementById('album-overlay');
+    this.introBanner = document.getElementById('album-intro-banner');
+    this.stage = document.getElementById('album-stage');
+    this.frameCard = document.getElementById('photo-frame-card');
+    this.photoImg = document.getElementById('album-photo');
+    this.pageIndicator = document.getElementById('photo-page-indicator');
     this.captionEl = document.getElementById('photo-caption');
-    this.finalLetterEl = document.getElementById('final-letter-stage');
-    this.snowCanvas = document.getElementById('album-snow-canvas');
+    this.letterStage = document.getElementById('final-letter-stage');
 
     this.btnReplay = document.getElementById('btn-replay-album');
     this.btnBackWorld = document.getElementById('btn-back-world');
 
-    this.currentIndex = 0;
-    this.isPlaying = false;
     this.timers = [];
-    this.snowAnimId = null;
-    this.starburstParticles = [];
+    this.currentIndex = 0;
+    this.snowRunning = false;
 
-    this.bindEvents();
-    this.startSnowAndStarsCanvas();
+    this.bindButtons();
+    this.initAlbumSnow();
   }
 
-  bindEvents() {
-    this.btnReplay.addEventListener('click', () => {
-      this.clearTimers();
-      this.finalLetterEl.classList.add('hidden');
-      this.playSlideshow();
-    });
-
-    this.btnBackWorld.addEventListener('click', () => {
-      this.closeAlbum();
-      if (typeof this.onReturnToWorld === 'function') {
-        this.onReturnToWorld();
-      }
-    });
-  }
-
-  clearTimers() {
-    this.timers.forEach((id) => clearTimeout(id));
+  clearAllTimers() {
+    for (const t of this.timers) {
+      clearTimeout(t);
+    }
     this.timers = [];
   }
 
-  schedule(fn, delayMs) {
-    const id = setTimeout(fn, delayMs);
-    this.timers.push(id);
-    return id;
-  }
-
-  openExperience() {
-    this.clearTimers();
-    this.overlayEl.classList.remove('hidden');
-    this.stageEl.classList.add('hidden');
-    this.finalLetterEl.classList.add('hidden');
-    this.introBannerEl.classList.remove('hidden');
-
-    this.introBannerEl.style.animation = 'none';
-    void this.introBannerEl.offsetWidth;
-    this.introBannerEl.style.animation = 'introBannerAnim 3.2s ease forwards';
-
-    this.schedule(() => {
-      this.introBannerEl.classList.add('hidden');
-      this.playSlideshow();
-    }, 3150);
-  }
-
-  closeAlbum() {
-    this.clearTimers();
-    this.isPlaying = false;
-    this.overlayEl.classList.add('hidden');
-  }
-
-  playSlideshow() {
-    this.isPlaying = true;
-    this.currentIndex = 0;
-    this.stageEl.classList.remove('hidden');
-    this.showSlide(0);
-  }
-
-  showSlide(index) {
-    if (!this.isPlaying) return;
-
-    if (index >= MEMORY_SLIDES.length) {
-      this.finishAlbumToStars();
-      return;
+  bindButtons() {
+    if (this.btnReplay) {
+      this.btnReplay.addEventListener('click', () => {
+        this.openExperience();
+      });
     }
 
-    const slide = MEMORY_SLIDES[index];
-    this.pageIndicatorEl.textContent = `Kỷ niệm ${index + 1} / ${MEMORY_SLIDES.length}`;
-    this.captionEl.textContent = slide.caption;
-
-    this.frameCardEl.className = 'photo-frame-card ' + slide.enterClass;
-    this.photoImgEl.src = slide.src;
-
-    this.schedule(() => {
-      this.frameCardEl.classList.remove(slide.enterClass);
-      this.frameCardEl.classList.add('transition-active');
-    }, 60);
-
-    this.schedule(() => {
-      this.frameCardEl.classList.remove('transition-active');
-      this.frameCardEl.classList.add('transition-exit-snow');
-    }, 4250);
-
-    this.schedule(() => {
-      this.showSlide(index + 1);
-    }, 5100);
-  }
-
-  finishAlbumToStars() {
-    this.isPlaying = false;
-    this.frameCardEl.className = 'photo-frame-card transition-shrink-stars';
-    this.triggerStarburst();
-
-    this.schedule(() => {
-      this.stageEl.classList.add('hidden');
-      this.finalLetterEl.classList.remove('hidden');
-    }, 1350);
-  }
-
-  triggerStarburst() {
-    const cx = this.snowCanvas.width / 2;
-    const cy = this.snowCanvas.height / 2;
-    for (let i = 0; i < 65; i++) {
-      const angle = (Math.PI * 2 * i) / 65 + (Math.random() - 0.5) * 0.2;
-      const speed = 2.5 + Math.random() * 7.5;
-      this.starburstParticles.push({
-        x: cx,
-        y: cy,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
-        size: 3 + Math.random() * 5,
-        alpha: 1,
-        color: i % 2 === 0 ? '#ffd166' : '#fff3b0'
+    if (this.btnBackWorld) {
+      this.btnBackWorld.addEventListener('click', () => {
+        this.closeExperience();
       });
     }
   }
 
-  startSnowAndStarsCanvas() {
-    const ctx = this.snowCanvas.getContext('2d');
+  openExperience() {
+    this.clearAllTimers();
+    this.currentIndex = 0;
+
+    if (!this.overlay) return;
+    this.overlay.classList.remove('hidden');
+    if (this.letterStage) this.letterStage.classList.add('hidden');
+    if (this.stage) this.stage.classList.add('hidden');
+    if (this.frameCard) this.frameCard.classList.remove('visible');
+
+    if (this.introBanner) {
+      this.introBanner.classList.remove('hidden');
+    }
+
+    this.snowRunning = true;
+    this.renderSnowFrame();
+
+    const t1 = setTimeout(() => {
+      if (this.introBanner) this.introBanner.classList.add('hidden');
+      if (this.stage) this.stage.classList.remove('hidden');
+      this.showSlide(0);
+    }, 2400);
+
+    this.timers.push(t1);
+  }
+
+  showSlide(index) {
+    if (index >= MEMORIES.length) {
+      this.showFinalLetter();
+      return;
+    }
+
+    this.currentIndex = index;
+    const item = MEMORIES[index];
+
+    if (this.frameCard) {
+      this.frameCard.classList.remove('visible');
+    }
+
+    const switchTimer = setTimeout(() => {
+      if (this.photoImg) {
+        this.photoImg.src = item.src;
+      }
+      if (this.pageIndicator) {
+        this.pageIndicator.textContent = `Trang ${index + 1} / ${MEMORIES.length}`;
+      }
+      if (this.captionEl) {
+        this.captionEl.textContent = item.caption;
+      }
+
+      if (this.frameCard) {
+        void this.frameCard.offsetWidth;
+        this.frameCard.classList.add('visible');
+      }
+
+      const nextTimer = setTimeout(() => {
+        this.showSlide(index + 1);
+      }, 3600);
+
+      this.timers.push(nextTimer);
+    }, 280);
+
+    this.timers.push(switchTimer);
+  }
+
+  showFinalLetter() {
+    if (this.frameCard) {
+      this.frameCard.classList.remove('visible');
+    }
+
+    const t = setTimeout(() => {
+      if (this.stage) this.stage.classList.add('hidden');
+      if (this.letterStage) this.letterStage.classList.remove('hidden');
+    }, 350);
+
+    this.timers.push(t);
+  }
+
+  closeExperience() {
+    this.clearAllTimers();
+    this.snowRunning = false;
+    if (this.overlay) {
+      this.overlay.classList.add('hidden');
+    }
+    if (typeof this.onFinishCallback === 'function') {
+      this.onFinishCallback();
+    }
+  }
+
+  initAlbumSnow() {
+    const canvas = document.getElementById('album-snow-canvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+
     const resize = () => {
-      this.snowCanvas.width = window.innerWidth;
-      this.snowCanvas.height = window.innerHeight;
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
     };
     resize();
     window.addEventListener('resize', resize);
 
-    const flakes = Array.from({ length: 95 }, () => ({
+    this.flakes = Array.from({ length: 90 }, () => ({
       x: Math.random() * window.innerWidth,
       y: Math.random() * window.innerHeight,
-      r: 1.5 + Math.random() * 3.5,
-      vy: 0.7 + Math.random() * 1.4,
-      vx: (Math.random() - 0.5) * 0.6,
+      r: 1.5 + Math.random() * 3,
+      vy: 0.9 + Math.random() * 1.6,
+      vx: (Math.random() - 0.5) * 0.7,
       alpha: 0.35 + Math.random() * 0.65
     }));
 
-    const render = () => {
-      ctx.clearRect(0, 0, this.snowCanvas.width, this.snowCanvas.height);
+    this.snowCtx = ctx;
+    this.snowCanvas = canvas;
+  }
 
-      for (const f of flakes) {
-        f.y += f.vy;
-        f.x += f.vx + Math.sin(f.y * 0.015) * 0.3;
-        if (f.y > this.snowCanvas.height) {
-          f.y = -10;
-          f.x = Math.random() * this.snowCanvas.width;
-        }
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(255, 250, 240, ${f.alpha})`;
-        ctx.fill();
+  renderSnowFrame() {
+    if (!this.snowRunning || !this.snowCtx || !this.snowCanvas) return;
+    const ctx = this.snowCtx;
+    const canvas = this.snowCanvas;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    for (const f of this.flakes) {
+      f.y += f.vy;
+      f.x += f.vx;
+      if (f.y > canvas.height) {
+        f.y = -8;
+        f.x = Math.random() * canvas.width;
       }
+      if (f.x < 0) f.x = canvas.width;
+      if (f.x > canvas.width) f.x = 0;
 
-      for (let i = this.starburstParticles.length - 1; i >= 0; i--) {
-        const p = this.starburstParticles[i];
-        p.x += p.vx;
-        p.y += p.vy;
-        p.vx *= 0.96;
-        p.vy *= 0.96;
-        p.alpha -= 0.018;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255, 255, 255, ${f.alpha})`;
+      ctx.fill();
+    }
 
-        if (p.alpha <= 0) {
-          this.starburstParticles.splice(i, 1);
-          continue;
-        }
-
-        ctx.save();
-        ctx.globalAlpha = Math.max(0, p.alpha);
-        ctx.fillStyle = p.color;
-        ctx.translate(p.x, p.y);
-        ctx.rotate(p.alpha * 6);
-        ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size);
-        ctx.restore();
-      }
-
-      this.snowAnimId = requestAnimationFrame(render);
-    };
-
-    render();
+    requestAnimationFrame(() => this.renderSnowFrame());
   }
 }
