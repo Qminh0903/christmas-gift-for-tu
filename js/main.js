@@ -1,95 +1,18 @@
-// js/main.js
-// Điều khiển chính: Scene 3D, Camera xoay 360 độ bằng chuột/cảm ứng, WASD + Nút cảm ứng + Space + E
-
 import * as THREE from 'three';
+import { SoundManager } from './audio.js';
+import { SnowmanPlayer } from './snowman.js';
 import { ChristmasWorld } from './world.js';
-import { SnowmanCharacter } from './snowman.js';
-import { MemoryAlbumController } from './album.js';
-import { soundFX } from './audio.js';
+import { MemoryAlbum } from './album.js';
 
-const QUEST_STAGE = {
-  NOT_STARTED: 'NOT_STARTED',
-  COLLECTING: 'COLLECTING',
-  READY_TO_TURN_IN: 'READY_TO_TURN_IN',
-  KEY_OBTAINED: 'KEY_OBTAINED',
-  COMPLETED: 'COMPLETED'
-};
+const CORRECT_PASSWORD_8 = '14062012';
 
-class ChristmasGameApp {
+class ChristmasGame {
   constructor() {
     this.container = document.getElementById('game-container');
-    this.startScreen = document.getElementById('start-screen');
-    this.btnStart = document.getElementById('btn-start');
-    this.gameHud = document.getElementById('game-hud');
-    this.btnAudio = document.getElementById('btn-audio');
+    this.sound = new SoundManager();
 
-    this.questObjectiveEl = document.getElementById('quest-objective');
-    this.giftCounterBox = document.getElementById('gift-counter-box');
-    this.giftCountEl = document.getElementById('gift-count');
-    this.keyBadgeEl = document.getElementById('key-badge');
-
-    this.interactPromptEl = document.getElementById('interact-prompt');
-    this.interactTextEl = document.getElementById('interact-text');
-
-    this.toastBannerEl = document.getElementById('toast-banner');
-    this.toastTitleEl = document.getElementById('toast-title');
-    this.toastSubtitleEl = document.getElementById('toast-subtitle');
-
-    this.questModalEl = document.getElementById('quest-modal');
-    this.btnAcceptQuest = document.getElementById('btn-accept-quest');
-
-    this.mobileControlsEl = document.getElementById('mobile-controls');
-    this.btnMobUp = document.getElementById('btn-mob-up');
-    this.btnMobDown = document.getElementById('btn-mob-down');
-    this.btnMobLeft = document.getElementById('btn-mob-left');
-    this.btnMobRight = document.getElementById('btn-mob-right');
-    this.btnMobJump = document.getElementById('btn-mob-jump');
-    this.btnMobE = document.getElementById('btn-mob-e');
-
-    this.questStage = QUEST_STAGE.NOT_STARTED;
-    this.collectedGifts = 0;
-    this.totalGifts = 8;
-    this.isGameStarted = false;
-    this.isModalOpen = false;
-    this.toastTimer = null;
-
-    this.keys = {
-      w: false,
-      a: false,
-      s: false,
-      d: false
-    };
-
-    this.cameraYaw = 0;
-    this.cameraPitch = 0.52;
-    this.cameraDist = 9.8;
-    this.isDraggingOrbit = false;
-    this.lastPointerX = 0;
-    this.lastPointerY = 0;
-
-    this.currentInteractAction = null;
-
-    this.initThree();
-    this.initIntroSnow();
-    this.albumController = new MemoryAlbumController(() => {
-      soundFX.startBgm();
-    });
-
-    this.bindEvents();
-    this.setupMobileControls();
-    this.clock = new THREE.Clock();
-    this.animate();
-  }
-
-  initThree() {
     this.scene = new THREE.Scene();
-
-    this.camera = new THREE.PerspectiveCamera(
-      55,
-      window.innerWidth / window.innerHeight,
-      0.1,
-      220
-    );
+    this.camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 320);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
@@ -97,41 +20,455 @@ class ChristmasGameApp {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
-
+    this.renderer.toneMappingExposure = 1.12;
     this.container.appendChild(this.renderer.domElement);
 
     this.world = new ChristmasWorld(this.scene);
-    this.snowman = new SnowmanCharacter();
-    this.scene.add(this.snowman.root);
+    this.player = new SnowmanPlayer(this.scene, this.sound);
+    this.album = new MemoryAlbum(this.sound, () => {
+      this.isModalOpen = false;
+    });
 
-    this.snowman.setPosition(11.5, 0, -7.2);
-    this.cameraLookTarget = new THREE.Vector3(11.5, 1.65, -7.2);
+    this.camYaw = 0;
+    this.camPitch = 0.42;
+    this.camDistance = 13.5;
+    this.isDraggingCam = false;
+    this.lastMouseX = 0;
+    this.lastMouseY = 0;
 
-    const initialPos = this.computeDesiredCameraPosition();
-    this.camera.position.copy(initialPos);
-    this.camera.lookAt(this.cameraLookTarget);
+    this.gameStarted = false;
+    this.isModalOpen = false;
+    this.questAccepted = false;
+    this.carriedGifts = 0;
+    this.deliveredGifts = 0;
+    this.totalGifts = 8;
+    this.hasGoldenKey = false;
+    this.giftUnlocked = false;
+    this.passwordInput = [];
+
+    this.snowballShotCooldown = 0;
+    this.snowballShotCooldownMax = 5.0;
+
+    this.keys = {};
+    this.clock = new THREE.Clock();
+
+    this.bindUI();
+    this.bindInputs();
+    this.bindCamera360();
+    this.initIntroSnow();
+    this.updateHUD();
+
+    this.animate();
   }
 
-  computeDesiredCameraPosition() {
-    const target = this.snowman.root.position;
-    const horizDist = Math.cos(this.cameraPitch) * this.cameraDist;
-    const vertDist = Math.sin(this.cameraPitch) * this.cameraDist;
+  bindCamera360() {
+    const dom = this.renderer.domElement;
 
-    const offsetX = Math.sin(this.cameraYaw) * horizDist;
-    const offsetZ = Math.cos(this.cameraYaw) * horizDist;
+    dom.addEventListener('mousedown', (e) => {
+      if (!this.gameStarted || this.isModalOpen || this.player.isDead) return;
+      this.isDraggingCam = true;
+      this.lastMouseX = e.clientX;
+      this.lastMouseY = e.clientY;
+    });
 
-    return new THREE.Vector3(
-      target.x + offsetX,
-      target.y + 1.5 + vertDist,
-      target.z + offsetZ
+    window.addEventListener('mousemove', (e) => {
+      if (!this.isDraggingCam) return;
+      const dx = e.clientX - this.lastMouseX;
+      const dy = e.clientY - this.lastMouseY;
+      this.lastMouseX = e.clientX;
+      this.lastMouseY = e.clientY;
+
+      this.camYaw -= dx * 0.0075;
+      this.camPitch = THREE.MathUtils.clamp(this.camPitch + dy * 0.0055, 0.14, 1.18);
+    });
+
+    window.addEventListener('mouseup', () => {
+      this.isDraggingCam = false;
+    });
+
+    dom.addEventListener('wheel', (e) => {
+      if (!this.gameStarted || this.isModalOpen) return;
+      e.preventDefault();
+      this.camDistance = THREE.MathUtils.clamp(this.camDistance + e.deltaY * 0.01, 6.5, 24);
+    }, { passive: false });
+  }
+
+  bindUI() {
+    document.getElementById('btn-start').addEventListener('click', () => {
+      document.getElementById('start-screen').classList.add('hidden');
+      document.getElementById('hud').classList.remove('hidden');
+      this.gameStarted = true;
+      this.sound.startBGM();
+      this.showToast('🎄 Tiến tới Nhà của Tú và Minh và nhấn E để nhận nhiệm vụ! (F: Bắn cầu tuyết đóng băng rồng)');
+    });
+
+    document.getElementById('btn-mute').addEventListener('click', (e) => {
+      const muted = this.sound.toggleMute();
+      e.currentTarget.textContent = muted ? '🔇 Nhạc: TẮT' : '🔊 Nhạc: BẬT';
+    });
+
+    document.getElementById('btn-accept-quest').addEventListener('click', () => {
+      document.getElementById('quest-modal').classList.add('hidden');
+      this.isModalOpen = false;
+      this.questAccepted = true;
+
+      if (this.world.questFloatingSprite) this.world.questFloatingSprite.visible = false;
+      if (this.world.houseGoldenRing) this.world.houseGoldenRing.visible = false;
+
+      document.getElementById('quest-tracker').classList.remove('hidden');
+      this.world.revealAllGifts();
+      this.world.startDragonSequence();
+      this.showToast('🎁 8 hộp quà đã xuất hiện! Sau 5s Rồng Lửa xuất hiện — nhấn F bắn cầu tuyết đóng băng 3s!');
+      this.updateHUD();
+    });
+
+    document.querySelectorAll('.num-btn[data-num]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (this.passwordInput.length < 8) {
+          this.passwordInput.push(btn.dataset.num);
+          this.renderPasswordSlots();
+        }
+      });
+    });
+
+    document.getElementById('btn-pwd-clear').addEventListener('click', () => {
+      this.passwordInput.pop();
+      this.renderPasswordSlots();
+    });
+
+    document.getElementById('btn-pwd-ok').addEventListener('click', () => {
+      const entered = this.passwordInput.join('');
+      if (entered === CORRECT_PASSWORD_8) {
+        document.getElementById('password-modal').classList.add('hidden');
+        this.isModalOpen = false;
+        this.giftUnlocked = true;
+        this.sound.playUnlock();
+        this.world.spawnSparkleEffect(this.world.giantGiftGroup.position);
+        this.world.giantGiftGroup.visible = false;
+        this.album.open();
+      } else {
+        document.getElementById('pwd-error').classList.remove('hidden');
+        this.passwordInput = [];
+        this.renderPasswordSlots();
+      }
+    });
+
+    document.getElementById('btn-pwd-close').addEventListener('click', () => {
+      document.getElementById('password-modal').classList.add('hidden');
+      this.isModalOpen = false;
+    });
+
+    document.getElementById('btn-retry').addEventListener('click', () => {
+      this.restartGame();
+    });
+  }
+
+  bindInputs() {
+    window.addEventListener('keydown', (e) => {
+      this.keys[e.code] = true;
+
+      if (e.code === 'KeyR' && this.player.isDead) {
+        this.restartGame();
+        return;
+      }
+
+      if (!this.gameStarted || this.isModalOpen || this.player.isDead) return;
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        this.player.jump();
+      }
+
+      if (e.code === 'KeyQ') {
+        const moveDir = this.getCameraRelativeMoveVector();
+        const rolled = this.player.tryRollDash(moveDir);
+        if (rolled) {
+          this.world.spawnSparkleEffect(this.player.root.position);
+        }
+      }
+
+      if (e.code === 'KeyF') {
+        this.tryShootSnowballSkill();
+      }
+
+      if (e.code === 'KeyE') {
+        this.handleInteractE();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      this.keys[e.code] = false;
+    });
+
+    window.addEventListener('resize', () => {
+      this.camera.aspect = window.innerWidth / window.innerHeight;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  }
+
+  tryShootSnowballSkill() {
+    if (this.snowballShotCooldown > 0) {
+      this.showToast(`❄️ Cầu tuyết đang hồi chiêu (${this.snowballShotCooldown.toFixed(1)}s)`);
+      return;
+    }
+
+    this.snowballShotCooldown = this.snowballShotCooldownMax;
+
+    // Ưu tiên ngắm về phía Rồng nếu rồng đang active, nếu không bắn theo hướng mặt người tuyết
+    const shootDir = new THREE.Vector3(0, 0, 1).applyAxisAngle(
+      new THREE.Vector3(0, 1, 0),
+      this.player.root.rotation.y
     );
+
+    if (this.world.dragon.active) {
+      const toDragon = new THREE.Vector3(
+        this.world.dragon.group.position.x - this.player.root.position.x,
+        0,
+        this.world.dragon.group.position.z - this.player.root.position.z
+      );
+      if (toDragon.length() < 36 && toDragon.length() > 0.1) {
+        shootDir.copy(toDragon.normalize());
+        this.player.root.rotation.y = Math.atan2(shootDir.x, shootDir.z);
+      }
+    }
+
+    this.sound.playRoll();
+    this.world.shootPlayerSnowball(this.player.root.position, shootDir);
+    this.updateHUD();
+  }
+
+  getCameraRelativeMoveVector() {
+    let forwardInput = 0;
+    let rightInput = 0;
+    if (this.keys['KeyW']) forwardInput += 1;
+    if (this.keys['KeyS']) forwardInput -= 1;
+    if (this.keys['KeyD']) rightInput += 1;
+    if (this.keys['KeyA']) rightInput -= 1;
+
+    if (forwardInput === 0 && rightInput === 0) {
+      return new THREE.Vector3();
+    }
+
+    const forwardVec = new THREE.Vector3(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
+    const rightVec = new THREE.Vector3(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
+
+    const moveDir = new THREE.Vector3()
+      .addScaledVector(forwardVec, forwardInput)
+      .addScaledVector(rightVec, rightInput);
+
+    return moveDir.normalize();
+  }
+
+  handleInteractE() {
+    const pPos = this.player.root.position;
+    const distHouse = Math.hypot(pPos.x - this.world.housePos.x, pPos.z - this.world.housePos.z);
+    const distGiantGift = Math.hypot(
+      pPos.x - this.world.giantGiftGroup.position.x,
+      pPos.z - this.world.giantGiftGroup.position.z
+    );
+
+    if (this.questAccepted) {
+      for (const gift of this.world.giftItems) {
+        if (gift.mesh.visible && !gift.collected && !gift.delivered) {
+          const d = Math.hypot(pPos.x - gift.mesh.position.x, pPos.z - gift.mesh.position.z);
+          if (d < 2.6) {
+            gift.collected = true;
+            gift.mesh.visible = false;
+            this.carriedGifts++;
+            this.sound.playPickup();
+            this.world.spawnSparkleEffect(gift.mesh.position);
+            this.showToast('Minh yêu Tú ❤️');
+            this.updateHUD();
+            return;
+          }
+        }
+      }
+    }
+
+    if (distHouse < 5.5) {
+      if (!this.questAccepted) {
+        this.isModalOpen = true;
+        document.getElementById('quest-modal').classList.remove('hidden');
+        return;
+      }
+
+      if (this.carriedGifts > 0) {
+        this.deliveredGifts += this.carriedGifts;
+        this.carriedGifts = 0;
+        this.sound.playPickup();
+        this.world.spawnSparkleEffect(this.world.housePos);
+        this.showToast(`🏠 Đã mang quà về nhà! (${this.deliveredGifts}/${this.totalGifts})`);
+
+        if (this.deliveredGifts >= this.totalGifts && !this.hasGoldenKey) {
+          this.hasGoldenKey = true;
+          this.world.hideAndResetDragon();
+          this.world.giantGiftGroup.visible = true;
+          this.sound.playQuestComplete();
+          this.showToast('🔑 Đủ 8 quà! Rồng Lửa biến mất & bạn nhận Chìa Khóa Vàng!');
+        }
+        this.updateHUD();
+        return;
+      }
+
+      if (this.deliveredGifts >= this.totalGifts && !this.hasGoldenKey) {
+        this.hasGoldenKey = true;
+        this.world.hideAndResetDragon();
+        this.world.giantGiftGroup.visible = true;
+        this.sound.playQuestComplete();
+        this.showToast('🔑 Bạn nhận được Chìa Khóa Vàng! Hãy tới hộp quà lớn dưới cây thông!');
+        this.updateHUD();
+      }
+    }
+
+    if (this.world.giantGiftGroup.visible && this.hasGoldenKey && !this.giftUnlocked && distGiantGift < 4.5) {
+      this.passwordInput = [];
+      document.getElementById('pwd-error').classList.add('hidden');
+      this.renderPasswordSlots();
+      this.isModalOpen = true;
+      document.getElementById('password-modal').classList.remove('hidden');
+    }
+  }
+
+  renderPasswordSlots() {
+    const slots = document.querySelectorAll('#pwd-boxes .pwd-slot');
+    slots.forEach((slot, idx) => {
+      slot.textContent = this.passwordInput[idx] || '';
+    });
+  }
+
+  triggerGameOver() {
+    this.isModalOpen = true;
+    this.world.hideAndResetDragon();
+    document.getElementById('gameover-modal').classList.remove('hidden');
+  }
+
+  restartGame() {
+    document.getElementById('gameover-modal').classList.add('hidden');
+    this.isModalOpen = false;
+    this.questAccepted = false;
+    this.carriedGifts = 0;
+    this.deliveredGifts = 0;
+    this.hasGoldenKey = false;
+    this.giftUnlocked = false;
+    this.passwordInput = [];
+    this.snowballShotCooldown = 0;
+    this.camYaw = 0;
+    this.camPitch = 0.42;
+    this.camDistance = 13.5;
+
+    if (this.world.questFloatingSprite) this.world.questFloatingSprite.visible = true;
+    if (this.world.houseGoldenRing) this.world.houseGoldenRing.visible = true;
+    this.world.giantGiftGroup.visible = false;
+    this.world.hideAndResetDragon();
+    this.world.resetGiftsHidden();
+
+    this.player.reset(new THREE.Vector3(0, 0, 14));
+    document.getElementById('quest-tracker').classList.add('hidden');
+    document.getElementById('key-badge').classList.add('hidden');
+    this.updateHUD();
+    this.showToast('🔄 Đã chơi lại từ đầu! Hãy đến Nhà của Tú và Minh nhận nhiệm vụ!');
+  }
+
+  updateInteractPrompt() {
+    const prompt = document.getElementById('interact-prompt');
+    if (!this.gameStarted || this.isModalOpen || this.player.isDead) {
+      prompt.classList.add('hidden');
+      return;
+    }
+
+    const pPos = this.player.root.position;
+    let message = '';
+
+    if (this.questAccepted) {
+      for (const gift of this.world.giftItems) {
+        if (gift.mesh.visible && !gift.collected && !gift.delivered) {
+          if (Math.hypot(pPos.x - gift.mesh.position.x, pPos.z - gift.mesh.position.z) < 2.6) {
+            message = 'Nhấn E để nhặt hộp quà';
+            break;
+          }
+        }
+      }
+    }
+
+    if (!message) {
+      const distHouse = Math.hypot(pPos.x - this.world.housePos.x, pPos.z - this.world.housePos.z);
+      if (distHouse < 5.5) {
+        if (!this.questAccepted) {
+          message = 'Nhấn E để nhận nhiệm vụ tại Nhà của Tú và Minh';
+        } else if (this.carriedGifts > 0) {
+          message = `Nhấn E để mang ${this.carriedGifts} hộp quà vào nhà`;
+        } else if (this.deliveredGifts >= this.totalGifts && !this.hasGoldenKey) {
+          message = 'Nhấn E để nhận Chìa Khóa Vàng';
+        }
+      }
+    }
+
+    if (!message && this.world.giantGiftGroup.visible && this.hasGoldenKey && !this.giftUnlocked) {
+      const distGiant = Math.hypot(
+        pPos.x - this.world.giantGiftGroup.position.x,
+        pPos.z - this.world.giantGiftGroup.position.z
+      );
+      if (distGiant < 4.5) {
+        message = 'PRESS E TO UNLOCK';
+      }
+    }
+
+    if (message) {
+      prompt.textContent = message;
+      prompt.classList.remove('hidden');
+    } else {
+      prompt.classList.add('hidden');
+    }
+  }
+
+  updateHUD() {
+    document.getElementById('hp-text').textContent = `${this.player.hp} / ${this.player.maxHp}`;
+    document.getElementById('hp-bar-fill').style.width = `${(this.player.hp / this.player.maxHp) * 100}%`;
+
+    document.getElementById('gift-count').textContent = `${this.deliveredGifts}/${this.totalGifts}`;
+    document.getElementById('carrying-status').textContent = `Đang mang theo: ${this.carriedGifts} hộp quà`;
+
+    const subEl = document.getElementById('tracker-sub');
+    if (this.deliveredGifts >= this.totalGifts) {
+      subEl.textContent = 'Đã đủ 8 hộp quà! Hãy quay về nhà nhận chìa khóa!';
+    } else if (this.carriedGifts > 0) {
+      subEl.textContent = 'Hãy mang quà đang cầm về Nhà của Tú và Minh!';
+    } else {
+      subEl.textContent = 'Tìm đủ 8 quà & nhấn F bắn cầu tuyết đóng băng Rồng!';
+    }
+
+    const keyBadge = document.getElementById('key-badge');
+    if (this.hasGoldenKey) {
+      keyBadge.classList.remove('hidden');
+    } else {
+      keyBadge.classList.add('hidden');
+    }
+
+    const cdEl = document.getElementById('dash-cd');
+    const qText = this.player.rollCooldown > 0 ? `${this.player.rollCooldown.toFixed(1)}s` : 'Sẵn sàng';
+    const fText = this.snowballShotCooldown > 0 ? `${this.snowballShotCooldown.toFixed(1)}s` : 'Sẵn sàng';
+    cdEl.textContent = `Q: ${qText} | F: ${fText}`;
+  }
+
+  showToast(text) {
+    const container = document.getElementById('toast-container');
+    const div = document.createElement('div');
+    div.className = 'toast-msg';
+    div.textContent = text;
+    container.appendChild(div);
+    setTimeout(() => div.remove(), 2400);
   }
 
   initIntroSnow() {
-    const canvas = document.getElementById('intro-snow-canvas');
-    if (!canvas) return;
+    const canvas = document.getElementById('snow-canvas-intro');
     const ctx = canvas.getContext('2d');
+    const flakes = Array.from({ length: 85 }, () => ({
+      x: Math.random() * window.innerWidth,
+      y: Math.random() * window.innerHeight,
+      r: 1.5 + Math.random() * 2.8,
+      s: 0.8 + Math.random() * 1.5
+    }));
 
     const resize = () => {
       canvas.width = window.innerWidth;
@@ -140,423 +477,119 @@ class ChristmasGameApp {
     resize();
     window.addEventListener('resize', resize);
 
-    const flakes = Array.from({ length: 110 }, () => ({
-      x: Math.random() * window.innerWidth,
-      y: Math.random() * window.innerHeight,
-      r: 1.5 + Math.random() * 3.5,
-      vy: 1 + Math.random() * 1.8,
-      vx: (Math.random() - 0.5) * 0.8,
-      alpha: 0.4 + Math.random() * 0.6
-    }));
-
     const draw = () => {
-      if (this.startScreen.classList.contains('hidden')) return;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      for (const f of flakes) {
-        f.y += f.vy;
-        f.x += f.vx;
-        if (f.y > canvas.height) {
-          f.y = -8;
-          f.x = Math.random() * canvas.width;
-        }
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+      flakes.forEach(f => {
         ctx.beginPath();
         ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(255, 255, 255, ${f.alpha})`;
         ctx.fill();
-      }
+        f.y += f.s;
+        f.x += Math.sin(f.y * 0.01) * 0.4;
+        if (f.y > canvas.height) {
+          f.y = -10;
+          f.x = Math.random() * canvas.width;
+        }
+      });
       requestAnimationFrame(draw);
     };
     draw();
-  }
-
-  isTouchDevice() {
-    return (
-      'ontouchstart' in window ||
-      navigator.maxTouchPoints > 0 ||
-      window.matchMedia('(pointer: coarse)').matches ||
-      window.innerWidth <= 900
-    );
-  }
-
-  refreshMobileControlsVisibility() {
-    if (!this.mobileControlsEl) return;
-    if (this.isGameStarted && this.isTouchDevice()) {
-      this.mobileControlsEl.classList.remove('hidden');
-    } else {
-      this.mobileControlsEl.classList.add('hidden');
-    }
-  }
-
-  bindHoldButton(btn, keyName) {
-    if (!btn) return;
-    const press = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      this.keys[keyName] = true;
-      btn.classList.add('is-pressed');
-    };
-    const release = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      this.keys[keyName] = false;
-      btn.classList.remove('is-pressed');
-    };
-
-    btn.addEventListener('pointerdown', press);
-    btn.addEventListener('pointerup', release);
-    btn.addEventListener('pointercancel', release);
-    btn.addEventListener('pointerleave', release);
-  }
-
-  setupMobileControls() {
-    this.bindHoldButton(this.btnMobUp, 'w');
-    this.bindHoldButton(this.btnMobDown, 's');
-    this.bindHoldButton(this.btnMobLeft, 'a');
-    this.bindHoldButton(this.btnMobRight, 'd');
-
-    if (this.btnMobJump) {
-      this.btnMobJump.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (!this.isGameStarted || this.isModalOpen) return;
-        this.btnMobJump.classList.add('is-pressed');
-        if (this.snowman.jump()) {
-          soundFX.playJump();
-        }
-      });
-      const clearJump = () => this.btnMobJump.classList.remove('is-pressed');
-      this.btnMobJump.addEventListener('pointerup', clearJump);
-      this.btnMobJump.addEventListener('pointercancel', clearJump);
-      this.btnMobJump.addEventListener('pointerleave', clearJump);
-    }
-
-    if (this.btnMobE) {
-      this.btnMobE.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (!this.isGameStarted || this.isModalOpen) return;
-        this.btnMobE.classList.add('is-pressed');
-        this.handleInteractE();
-      });
-      const clearE = () => this.btnMobE.classList.remove('is-pressed');
-      this.btnMobE.addEventListener('pointerup', clearE);
-      this.btnMobE.addEventListener('pointercancel', clearE);
-      this.btnMobE.addEventListener('pointerleave', clearE);
-    }
-
-    window.addEventListener('resize', () => this.refreshMobileControlsVisibility());
-  }
-
-  bindEvents() {
-    window.addEventListener('resize', () => {
-      this.camera.aspect = window.innerWidth / window.innerHeight;
-      this.camera.updateProjectionMatrix();
-      this.renderer.setSize(window.innerWidth, window.innerHeight);
-    });
-
-    this.renderer.domElement.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-    });
-
-    this.renderer.domElement.addEventListener('pointerdown', (e) => {
-      if (!this.isGameStarted || this.isModalOpen) return;
-      this.isDraggingOrbit = true;
-      this.lastPointerX = e.clientX;
-      this.lastPointerY = e.clientY;
-    });
-
-    window.addEventListener('pointermove', (e) => {
-      if (!this.isDraggingOrbit) return;
-      const dx = e.clientX - this.lastPointerX;
-      const dy = e.clientY - this.lastPointerY;
-      this.lastPointerX = e.clientX;
-      this.lastPointerY = e.clientY;
-
-      const sensitivity = 0.0065;
-      this.cameraYaw -= dx * sensitivity;
-      this.cameraPitch = Math.max(
-        0.12,
-        Math.min(1.28, this.cameraPitch + dy * sensitivity)
-      );
-    });
-
-    window.addEventListener('pointerup', () => {
-      this.isDraggingOrbit = false;
-    });
-
-    this.renderer.domElement.addEventListener('wheel', (e) => {
-      if (!this.isGameStarted || this.isModalOpen) return;
-      e.preventDefault();
-      this.cameraDist = Math.max(5.2, Math.min(18, this.cameraDist + e.deltaY * 0.006));
-    }, { passive: false });
-
-    this.btnStart.addEventListener('click', () => {
-      this.startScreen.classList.add('hidden');
-      this.gameHud.classList.remove('hidden');
-      this.isGameStarted = true;
-      this.refreshMobileControlsVisibility();
-      soundFX.startBgm();
-      this.showToast(
-        'CHÀO MỪNG ĐẾN MÙA GIÁNG SINH!',
-        'Kéo để xoay 360° • Tới NHÀ CỦA TÚ VÀ MINH và nhấn [E]'
-      );
-    });
-
-    this.btnAcceptQuest.addEventListener('click', () => {
-      this.questModalEl.classList.add('hidden');
-      this.isModalOpen = false;
-      this.questStage = QUEST_STAGE.COLLECTING;
-      this.giftCounterBox.classList.remove('hidden');
-      this.updateGiftCounterUI();
-      this.questObjectiveEl.innerHTML =
-        'Tìm và nhặt đủ <b>8 hộp quà</b> trong khu rừng tuyết bằng phím <b>[E]</b>, sau đó mang về nhà.';
-      soundFX.playQuestAccept();
-      this.showToast('NHIỆM VỤ BẮT ĐẦU!', 'Tìm đủ 8 hộp quà giấu trong rừng tuyết nhé!');
-    });
-
-    this.btnAudio.addEventListener('click', () => {
-      const unmuted = soundFX.toggleMute();
-      this.btnAudio.textContent = unmuted ? '🔊 Nhạc: BẬT' : '🔇 Nhạc: TẮT';
-    });
-
-    window.addEventListener('keydown', (e) => {
-      const k = e.key.toLowerCase();
-      if (k in this.keys) {
-        this.keys[k] = true;
-      }
-
-      if (!this.isGameStarted || this.isModalOpen) return;
-
-      if (e.code === 'Space') {
-        e.preventDefault();
-        if (this.snowman.jump()) {
-          soundFX.playJump();
-        }
-      }
-
-      if (k === 'e') {
-        this.handleInteractE();
-      }
-    });
-
-    window.addEventListener('keyup', (e) => {
-      const k = e.key.toLowerCase();
-      if (k in this.keys) {
-        this.keys[k] = false;
-      }
-    });
-  }
-
-  showToast(title, subtitle = '', durationMs = 3000) {
-    if (this.toastTimer) {
-      clearTimeout(this.toastTimer);
-    }
-    this.toastTitleEl.textContent = title;
-    this.toastSubtitleEl.textContent = subtitle;
-    this.toastBannerEl.classList.remove('hidden');
-
-    this.toastTimer = setTimeout(() => {
-      this.toastBannerEl.classList.add('hidden');
-    }, durationMs);
-  }
-
-  updateGiftCounterUI() {
-    this.giftCountEl.textContent = String(this.collectedGifts);
-  }
-
-  evaluateNearbyInteraction() {
-    this.currentInteractAction = null;
-    const pPos = this.snowman.root.position;
-
-    if (this.questStage === QUEST_STAGE.COLLECTING) {
-      for (const gift of this.world.giftItems) {
-        if (gift.collected) continue;
-        const dist = Math.hypot(pPos.x - gift.group.position.x, pPos.z - gift.group.position.z);
-        if (dist < 2.2) {
-          this.currentInteractAction = {
-            type: 'COLLECT_GIFT',
-            gift,
-            prompt: 'Nhặt hộp quà'
-          };
-          break;
-        }
-      }
-    }
-
-    if (!this.currentInteractAction) {
-      const distHouse = Math.hypot(
-        pPos.x - this.world.houseDoorPos.x,
-        pPos.z - this.world.houseDoorPos.z
-      );
-      if (distHouse < 3.4) {
-        if (this.questStage === QUEST_STAGE.NOT_STARTED) {
-          this.currentInteractAction = {
-            type: 'OPEN_QUEST_MODAL',
-            prompt: 'Nhận nhiệm vụ Giáng Sinh'
-          };
-        } else if (this.questStage === QUEST_STAGE.READY_TO_TURN_IN) {
-          this.currentInteractAction = {
-            type: 'TURN_IN_GIFTS',
-            prompt: 'Giao 8 hộp quà & nhận Chìa Khóa Vàng'
-          };
-        }
-      }
-    }
-
-    if (
-      !this.currentInteractAction &&
-      this.questStage === QUEST_STAGE.KEY_OBTAINED &&
-      this.world.secretChestGroup.visible &&
-      !this.world.chestOpened
-    ) {
-      const distChest = Math.hypot(
-        pPos.x - this.world.secretChestPos.x,
-        pPos.z - this.world.secretChestPos.z
-      );
-      if (distChest < 3.4) {
-        this.currentInteractAction = {
-          type: 'UNLOCK_SECRET_CHEST',
-          prompt: 'PRESS E TO UNLOCK'
-        };
-      }
-    }
-
-    if (this.currentInteractAction) {
-      this.interactTextEl.textContent = this.currentInteractAction.prompt;
-      this.interactPromptEl.classList.remove('hidden');
-    } else {
-      this.interactPromptEl.classList.add('hidden');
-    }
-
-    if (this.btnMobE) {
-      this.btnMobE.classList.toggle('ready-glow', Boolean(this.currentInteractAction));
-    }
-  }
-
-  handleInteractE() {
-    if (!this.currentInteractAction) return;
-    const action = this.currentInteractAction;
-
-    if (action.type === 'OPEN_QUEST_MODAL') {
-      this.isModalOpen = true;
-      this.questModalEl.classList.remove('hidden');
-      this.interactPromptEl.classList.add('hidden');
-      return;
-    }
-
-    if (action.type === 'COLLECT_GIFT') {
-      const gift = action.gift;
-      gift.collected = true;
-      this.scene.remove(gift.group);
-      this.collectedGifts += 1;
-      this.updateGiftCounterUI();
-
-      this.world.spawnBurst(gift.group.position.clone(), 24);
-      soundFX.playGiftCollect();
-      this.showToast('Gift collected!', `Đã thu thập ${this.collectedGifts}/${this.totalGifts} hộp quà`);
-
-      if (this.collectedGifts >= this.totalGifts) {
-        this.questStage = QUEST_STAGE.READY_TO_TURN_IN;
-        this.questObjectiveEl.innerHTML =
-          'Đã đủ <b>8/8 hộp quà</b>! Hãy quay về <b>NHÀ CỦA TÚ VÀ MINH</b> và nhấn <b>[E]</b>.';
-        this.world.spawnBurst(this.snowman.root.position.clone().add(new THREE.Vector3(0, 1.5, 0)), 55);
-        setTimeout(() => {
-          this.showToast('MISSION COMPLETED!', 'Hãy mang quà về nhà của Tú và Minh!', 3600);
-        }, 900);
-      }
-      return;
-    }
-
-    if (action.type === 'TURN_IN_GIFTS') {
-      this.questStage = QUEST_STAGE.KEY_OBTAINED;
-      this.keyBadgeEl.classList.remove('hidden');
-      this.questObjectiveEl.innerHTML =
-        'Tới dưới <b>Cây Thông Noel</b> mở hộp quà khổng lồ <b>A SPECIAL GIFT FOR YOU</b> bằng phím <b>[E]</b>!';
-
-      if (this.world.questSignSprite) {
-        this.world.questSignSprite.visible = false;
-      }
-
-      this.world.revealSecretChest();
-      soundFX.playVictoryKey();
-      this.showToast(
-        'CONGRATULATIONS!',
-        'You received a special golden key!',
-        4000
-      );
-      return;
-    }
-
-    if (action.type === 'UNLOCK_SECRET_CHEST') {
-      this.questStage = QUEST_STAGE.COMPLETED;
-      this.interactPromptEl.classList.add('hidden');
-      this.world.openSecretChest();
-      soundFX.playChestUnlock();
-
-      setTimeout(() => {
-        this.albumController.openExperience();
-      }, 1750);
-    }
-  }
-
-  computeMoveDirectionFromCamera() {
-    let forwardInput = 0;
-    let rightInput = 0;
-
-    if (this.keys.w) forwardInput += 1;
-    if (this.keys.s) forwardInput -= 1;
-    if (this.keys.d) rightInput += 1;
-    if (this.keys.a) rightInput -= 1;
-
-    if (forwardInput === 0 && rightInput === 0) {
-      return new THREE.Vector3(0, 0, 0);
-    }
-
-    const forwardX = -Math.sin(this.cameraYaw);
-    const forwardZ = -Math.cos(this.cameraYaw);
-
-    const rightX = Math.cos(this.cameraYaw);
-    const rightZ = -Math.sin(this.cameraYaw);
-
-    return new THREE.Vector3(
-      forwardX * forwardInput + rightX * rightInput,
-      0,
-      forwardZ * forwardInput + rightZ * rightInput
-    );
-  }
-
-  updateCamera(dt) {
-    const targetPos = this.computeDesiredCameraPosition();
-    this.camera.position.lerp(targetPos, Math.min(1, dt * 10));
-
-    const desiredLook = this.snowman.root.position.clone().add(new THREE.Vector3(0, 1.55, 0));
-    this.cameraLookTarget.lerp(desiredLook, Math.min(1, dt * 14));
-    this.camera.lookAt(this.cameraLookTarget);
   }
 
   animate() {
     requestAnimationFrame(() => this.animate());
 
     const dt = Math.min(this.clock.getDelta(), 0.05);
-    const elapsed = this.clock.getElapsedTime();
+    const elapsed = this.clock.elapsedTime;
 
-    const moveDir = new THREE.Vector3(0, 0, 0);
-    if (this.isGameStarted && !this.isModalOpen) {
-      moveDir.copy(this.computeMoveDirectionFromCamera());
+    if (this.snowballShotCooldown > 0) {
+      this.snowballShotCooldown = Math.max(0, this.snowballShotCooldown - dt);
     }
 
-    this.snowman.update(dt, moveDir, (x, z, r) => this.world.checkCollision(x, z, r));
-    this.world.update(dt, elapsed);
+    if (this.gameStarted && !this.isModalOpen) {
+      const camDir = this.getCameraRelativeMoveVector();
+      if (camDir.lengthSq() > 0.001) {
+        this.player.root.rotation.y = Math.atan2(camDir.x, camDir.z);
+      }
 
-    if (this.isGameStarted && !this.isModalOpen) {
-      this.evaluateNearbyInteraction();
+      if (this.player.isRolling) {
+        this.player.update(dt, {}, this.world.boundsLimit);
+      } else if (camDir.lengthSq() > 0.001) {
+        const prevX = this.player.root.position.x;
+        const prevZ = this.player.root.position.z;
+        this.player.root.position.x += camDir.x * this.player.moveSpeed * dt;
+        this.player.root.position.z += camDir.z * this.player.moveSpeed * dt;
+        this.player.root.position.x = THREE.MathUtils.clamp(
+          this.player.root.position.x,
+          -this.world.boundsLimit,
+          this.world.boundsLimit
+        );
+        this.player.root.position.z = THREE.MathUtils.clamp(
+          this.player.root.position.z,
+          -this.world.boundsLimit,
+          this.world.boundsLimit
+        );
+
+        const movedDist = Math.hypot(
+          this.player.root.position.x - prevX,
+          this.player.root.position.z - prevZ
+        );
+        if (movedDist > 0.0001) {
+          this.player.walkCycle += dt * 11;
+          this.player.bodyGroup.position.y = Math.abs(Math.sin(this.player.walkCycle)) * 0.12;
+          this.player.leftArm.rotation.z = Math.sin(this.player.walkCycle) * 0.35;
+          this.player.rightArm.rotation.z = -Math.sin(this.player.walkCycle) * 0.35;
+        }
+        this.player.update(dt, {}, this.world.boundsLimit);
+      } else {
+        this.player.update(dt, {}, this.world.boundsLimit);
+      }
+
+      this.world.update(
+        dt,
+        elapsed,
+        this.player.root.position,
+        this.player.moveSpeed,
+        () => {
+          this.player.takeDamage(30, () => this.triggerGameOver());
+          this.updateHUD();
+        },
+        () => {
+          this.player.instantKill(() => this.triggerGameOver());
+          this.updateHUD();
+        },
+        () => {
+          this.sound.playUnlock();
+          this.showToast('❄️ Trúng cầu tuyết! Rồng bị đóng băng 3 giây!');
+        }
+      );
+
+      this.updateInteractPrompt();
+      this.updateHUD();
+    } else {
+      this.world.update(dt, elapsed, this.player.root.position, this.player.moveSpeed, null, null, null);
     }
 
-    this.updateCamera(dt);
+    const targetLook = new THREE.Vector3(
+      this.player.root.position.x,
+      this.player.root.position.y + 1.8,
+      this.player.root.position.z
+    );
+
+    const horizDist = Math.cos(this.camPitch) * this.camDistance;
+    const vertDist = Math.sin(this.camPitch) * this.camDistance;
+
+    const desiredCamPos = new THREE.Vector3(
+      targetLook.x + Math.sin(this.camYaw) * horizDist,
+      Math.max(1.2, targetLook.y + vertDist),
+      targetLook.z + Math.cos(this.camYaw) * horizDist
+    );
+
+    this.camera.position.lerp(desiredCamPos, Math.min(1, dt * 10));
+    this.camera.lookAt(targetLook);
+
     this.renderer.render(this.scene, this.camera);
   }
 }
 
-window.addEventListener('DOMContentLoaded', () => {
-  new ChristmasGameApp();
-});
+new ChristmasGame();
